@@ -1,3 +1,4 @@
+import { Star } from "lucide-react";
 import { AdminModuleHeader } from "@/components/admin/module-header";
 import {
   CreateProgramForm,
@@ -10,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { requirePagePermission } from "@/lib/auth/guards";
 import { hasAnyPermission, hasPermission } from "@/lib/permissions/matrix";
+import { createClient } from "@/lib/supabase/server";
 import { formatRupiah } from "@/lib/utils";
 import { getAdminPrograms } from "@/services/admin-data";
 
@@ -20,7 +22,13 @@ export default async function AdminProgramsPage() {
     "programs:manage",
     "programs:update_assigned",
   ]);
-  const { programs, updates } = await getAdminPrograms();
+
+  const supabase = await createClient();
+  const [{ programs, updates }, { data: featuredRows }] = await Promise.all([
+    getAdminPrograms(),
+    supabase.from("programs").select("id").eq("is_featured", true),
+  ]);
+  const featuredIds = new Set((featuredRows ?? []).map((row) => row.id));
 
   return (
     <div className="space-y-6">
@@ -73,6 +81,7 @@ export default async function AdminProgramsPage() {
             </p>
           ) : (
             programs.map((p) => {
+              const isFeatured = featuredIds.has(p.id);
               const pct =
                 p.target_amount > 0
                   ? Math.min(
@@ -91,6 +100,12 @@ export default async function AdminProgramsPage() {
                         {p.name}
                       </h3>
                       <StatusBadge status={p.status} />
+                      {isFeatured ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-metallic-gold/40 bg-metallic-gold/15 px-2 py-0.5 text-[10px] font-semibold text-light-gold">
+                          <Star className="h-2.5 w-2.5 fill-light-gold text-light-gold" />
+                          Unggulan
+                        </span>
+                      ) : null}
                       <span className="text-[10px] text-text-secondary uppercase">
                         {p.is_published ? "Publik" : "Privat"}
                       </span>
@@ -110,8 +125,11 @@ export default async function AdminProgramsPage() {
                   <PermissionGate allowed={canUpdate}>
                     <ProgramStatusToggle
                       id={p.id}
+                      name={p.name}
                       status={p.status}
                       isPublished={p.is_published}
+                      isFeatured={isFeatured}
+                      canDelete={canManage}
                     />
                   </PermissionGate>
                 </div>

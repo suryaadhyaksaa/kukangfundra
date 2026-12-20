@@ -106,6 +106,7 @@ export async function updateProgramStatusAction(input: {
   id: string;
   status: string;
   is_published: boolean;
+  is_featured?: boolean;
 }): Promise<ActionResult> {
   const guard = await requireActionPermission(
     ["programs:manage", "programs:update_assigned"],
@@ -113,10 +114,22 @@ export async function updateProgramStatusAction(input: {
   );
   if (!guard.ok) return guard;
 
+  const patch: {
+    status: string;
+    is_published: boolean;
+    is_featured?: boolean;
+  } = {
+    status: input.status,
+    is_published: input.is_published,
+  };
+  if (typeof input.is_featured === "boolean") {
+    patch.is_featured = input.is_featured;
+  }
+
   const supabase = await createClient();
   const { error } = await supabase
     .from("programs")
-    .update({ status: input.status, is_published: input.is_published })
+    .update(patch)
     .eq("id", input.id);
 
   if (error)
@@ -127,6 +140,60 @@ export async function updateProgramStatusAction(input: {
 
   revalidatePath("/admin/program");
   revalidatePath("/program");
+  revalidatePath("/");
+  return { ok: true, data: undefined };
+}
+
+export async function deleteProgramAction(input: {
+  id: string;
+}): Promise<ActionResult> {
+  const guard = await requireActionPermission("programs:manage");
+  if (!guard.ok) return guard;
+
+  const id = input.id?.trim();
+  if (!id) {
+    return { ok: false, error: "ID program tidak valid." };
+  }
+
+  const supabase = await createClient();
+  const { data: existing, error: fetchError } = await supabase
+    .from("programs")
+    .select("id, poster_path")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (fetchError) {
+    return {
+      ok: false,
+      error: `Gagal memeriksa data program: ${fetchError.message}`,
+    };
+  }
+  if (!existing) {
+    return { ok: false, error: "Program tidak ditemukan atau sudah dihapus." };
+  }
+
+  const { error: deleteError } = await supabase
+    .from("programs")
+    .delete()
+    .eq("id", id);
+
+  if (deleteError) {
+    return {
+      ok: false,
+      error: `Gagal menghapus program: ${deleteError.message}`,
+    };
+  }
+
+  if (existing.poster_path) {
+    await supabase.storage
+      .from("public-assets")
+      .remove([existing.poster_path])
+      .catch(() => null);
+  }
+
+  revalidatePath("/admin/program");
+  revalidatePath("/program");
+  revalidatePath("/donasi");
   revalidatePath("/");
   return { ok: true, data: undefined };
 }

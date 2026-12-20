@@ -2,7 +2,14 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, CheckCircle2, Loader2, Plus } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Loader2,
+  Plus,
+  Star,
+  Trash2,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   createProgramAction,
   createProgramUpdateAction,
+  deleteProgramAction,
   updateProgramStatusAction,
 } from "@/lib/actions/admin-operations";
 
@@ -18,6 +26,7 @@ export function CreateProgramForm() {
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(
     null,
   );
+  const [isFeatured, setIsFeatured] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -25,6 +34,7 @@ export function CreateProgramForm() {
     setMsg(null);
     const form = e.currentTarget;
     const fd = new FormData(form);
+    fd.set("is_featured", String(isFeatured));
     startTransition(async () => {
       const res = await createProgramAction(fd);
       if (res.ok) {
@@ -33,6 +43,7 @@ export function CreateProgramForm() {
           text: "Program fundraising berhasil ditambahkan.",
         });
         form.reset();
+        setIsFeatured(false);
         router.refresh();
       } else {
         setMsg({ type: "err", text: res.error });
@@ -175,7 +186,14 @@ export function CreateProgramForm() {
         </div>
       </div>
 
-      <input type="hidden" name="is_featured" value="false" />
+      <label className="flex cursor-pointer items-center gap-2 text-xs text-text-secondary">
+        <input
+          type="checkbox"
+          checked={isFeatured}
+          onChange={(e) => setIsFeatured(e.target.checked)}
+        />
+        <span>Tandai sebagai Program Unggulan</span>
+      </label>
 
       <Button
         type="submit"
@@ -195,52 +213,161 @@ export function CreateProgramForm() {
 
 export function ProgramStatusToggle({
   id,
+  name,
   status,
   isPublished,
+  isFeatured = false,
+  canDelete = false,
 }: {
   id: string;
+  name: string;
   status: string;
   isPublished: boolean;
+  isFeatured?: boolean;
+  canDelete?: boolean;
 }) {
   const router = useRouter();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  const handleToggle = (nextStatus: string, nextPub: boolean) => {
+  const handleToggle = (
+    nextStatus: string,
+    nextPub: boolean,
+    nextFeatured: boolean = isFeatured,
+  ) => {
+    setErrorMsg(null);
     startTransition(async () => {
-      await updateProgramStatusAction({
+      const res = await updateProgramStatusAction({
         id,
         status: nextStatus,
         is_published: nextPub,
+        is_featured: nextFeatured,
       });
+      if (!res.ok) {
+        setErrorMsg(res.error);
+        return;
+      }
+      router.refresh();
+    });
+  };
+
+  const handleDelete = () => {
+    setErrorMsg(null);
+    startTransition(async () => {
+      const res = await deleteProgramAction({ id });
+      if (!res.ok) {
+        setErrorMsg(res.error);
+        setConfirmDelete(false);
+        return;
+      }
+      setConfirmDelete(false);
       router.refresh();
     });
   };
 
   return (
-    <div className="flex flex-wrap gap-1.5">
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        disabled={isPending}
-        onClick={() => handleToggle(status, !isPublished)}
-        className="h-7 border-border-subtle bg-bg-secondary text-[11px]"
-      >
-        {isPublished ? "Sembunyikan" : "Publikasikan"}
-      </Button>
-      {status !== "completed" ? (
+    <div className="flex flex-col items-start gap-2 md:items-end">
+      <div className="flex flex-wrap items-center gap-1.5">
         <Button
           type="button"
           size="sm"
           variant="outline"
           disabled={isPending}
-          onClick={() =>
-            handleToggle(status === "active" ? "paused" : "active", isPublished)
-          }
-          className="h-7 border-metallic-gold/40 bg-transparent text-[11px] text-light-gold"
+          onClick={() => handleToggle(status, !isPublished, isFeatured)}
+          className="h-7 border-border-subtle bg-bg-secondary text-[11px]"
         >
-          {status === "active" ? "Jeda" : "Aktifkan"}
+          {isPublished ? "Sembunyikan" : "Publikasikan"}
         </Button>
+
+        {status !== "completed" ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={isPending}
+            onClick={() =>
+              handleToggle(
+                status === "active" ? "paused" : "active",
+                isPublished,
+                isFeatured,
+              )
+            }
+            className="h-7 border-metallic-gold/40 bg-transparent text-[11px] text-light-gold"
+          >
+            {status === "active" ? "Jeda" : "Aktifkan"}
+          </Button>
+        ) : null}
+
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={isPending}
+          onClick={() => handleToggle(status, isPublished, !isFeatured)}
+          className={
+            isFeatured
+              ? "h-7 border-metallic-gold/50 bg-metallic-gold/15 text-[11px] text-light-gold hover:bg-metallic-gold/25"
+              : "h-7 border-border-subtle bg-bg-secondary text-[11px] text-text-secondary hover:border-metallic-gold/40 hover:text-light-gold"
+          }
+        >
+          <Star
+            className={`mr-1 h-3 w-3 ${isFeatured ? "fill-light-gold text-light-gold" : ""}`}
+          />
+          {isFeatured ? "Lepas Unggulan" : "Jadikan Unggulan"}
+        </Button>
+
+        {canDelete && !confirmDelete ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={isPending}
+            onClick={() => {
+              setErrorMsg(null);
+              setConfirmDelete(true);
+            }}
+            className="h-7 border-primary-red/50 bg-primary-red/10 text-[11px] text-red-400 hover:bg-primary-red hover:text-white"
+          >
+            <Trash2 className="mr-1 h-3 w-3" />
+            Hapus
+          </Button>
+        ) : null}
+      </div>
+
+      {canDelete && confirmDelete ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-primary-red/50 bg-deep-red/20 px-2.5 py-1.5 text-[11px]">
+          <span className="text-text-primary">
+            Hapus permanen <strong>{name}</strong>?
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            disabled={isPending}
+            onClick={handleDelete}
+            className="h-6 bg-primary-red px-2.5 text-[11px] text-white hover:bg-deep-red"
+          >
+            {isPending ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              "Ya, Hapus"
+            )}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={isPending}
+            onClick={() => setConfirmDelete(false)}
+            className="h-6 border-border-subtle bg-bg-secondary px-2 text-[11px]"
+          >
+            Batal
+          </Button>
+        </div>
+      ) : null}
+
+      {errorMsg ? (
+        <p className="text-[11px] text-red-400">{errorMsg}</p>
       ) : null}
     </div>
   );
