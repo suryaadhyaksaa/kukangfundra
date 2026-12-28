@@ -58,10 +58,11 @@ export async function getAdminFinanceData(filters: {
   let txQuery = supabase
     .from("financial_transactions")
     .select(
-      `id, transaction_code, account_id, program_id, payment_id, transaction_type,
-       category, amount, transaction_date, description, proof_file_path, status,
-       approved_at, created_at,
+      `id, transaction_code, account_id, category_id, program_id, payment_id,
+       transaction_type, amount, transaction_date, description, proof_file_path,
+       status, approved_at, created_at,
        financial_accounts ( name, account_type ),
+       financial_categories ( name ),
        programs ( name )`,
     )
     .order("transaction_date", { ascending: false })
@@ -83,7 +84,7 @@ export async function getAdminFinanceData(filters: {
     supabase
       .from("financial_accounts")
       .select(
-        "id, code, name, account_type, bank_name, opening_balance, is_active",
+        "id, code, name, account_type, bank_name, account_holder_name, account_number_masked, is_public_instruction, is_active",
       )
       .order("name", { ascending: true }),
     supabase
@@ -123,7 +124,7 @@ export async function getAdminFinanceData(filters: {
   }
 
   const accounts = (accountsRes.data ?? []).map((acc) => {
-    const opening = num(acc.opening_balance);
+    const opening = 0;
     const computedBalance = opening + (accountDeltas.get(acc.id) ?? 0);
     return {
       ...acc,
@@ -135,10 +136,16 @@ export async function getAdminFinanceData(filters: {
   const totalOpening = accounts.reduce((sum, a) => sum + a.opening_balance, 0);
 
   return {
-    transactions: (txRes.data ?? []).map((t) => ({
-      ...t,
-      amount: num(t.amount),
-    })),
+    transactions: (txRes.data ?? []).map((t) => {
+      const cat = Array.isArray(t.financial_categories)
+        ? t.financial_categories[0]
+        : t.financial_categories;
+      return {
+        ...t,
+        category: (cat as { name?: string } | null)?.name ?? "Umum",
+        amount: num(t.amount),
+      };
+    }),
     accounts,
     programs: programsRes.data ?? [],
     summary: {
@@ -156,9 +163,10 @@ export async function getFinancialReportData(filter: ReportFilter) {
   let txQuery = supabase
     .from("financial_transactions")
     .select(
-      `id, transaction_code, transaction_type, category, amount, transaction_date,
-       description, status, program_id, account_id,
+      `id, transaction_code, transaction_type, category_id, amount,
+       transaction_date, description, status, program_id, account_id,
        financial_accounts ( name ),
+       financial_categories ( name ),
        programs ( name, target_amount )`,
     )
     .eq("status", "approved")
@@ -186,13 +194,16 @@ export async function getFinancialReportData(filter: ReportFilter) {
     const acc = Array.isArray(r.financial_accounts)
       ? r.financial_accounts[0]
       : r.financial_accounts;
+    const cat = Array.isArray(r.financial_categories)
+      ? r.financial_categories[0]
+      : r.financial_categories;
     const prog = Array.isArray(r.programs) ? r.programs[0] : r.programs;
     return {
       id: r.id,
       transaction_code: r.transaction_code ?? r.id.slice(0, 8).toUpperCase(),
       transaction_date: r.transaction_date,
       transaction_type: r.transaction_type as "income" | "expense",
-      category: r.category,
+      category: (cat as { name?: string } | null)?.name ?? "Umum",
       amount: num(r.amount),
       description: r.description ?? "",
       account_name: (acc as { name?: string } | null)?.name ?? "—",

@@ -193,7 +193,7 @@ export default async function AdminFinancePage({
                     {formatRupiah(acc.computed_balance)}
                   </p>
                   <p className="text-[11px] text-text-secondary">
-                    Saldo awal: {formatRupiah(acc.opening_balance)}
+                    {acc.account_number_masked ? `No. Rek: ${acc.account_number_masked}` : `Kode: ${acc.code}`}
                   </p>
                 </div>
               ))}
@@ -255,10 +255,10 @@ export default async function AdminFinancePage({
               >
                 <option value="all">Semua Status</option>
                 <option value="approved">Disetujui (Approved)</option>
-                <option value="submitted">Menunggu Persetujuan</option>
+                <option value="pending_approval">Menunggu Persetujuan</option>
                 <option value="draft">Draft</option>
                 <option value="rejected">Ditolak</option>
-                <option value="void">Dibatalkan (Void)</option>
+                <option value="voided">Dibatalkan (Voided)</option>
               </select>
             </div>
 
@@ -317,7 +317,7 @@ export default async function AdminFinancePage({
                   : tx.programs;
                 const isIncome = tx.transaction_type === "income";
                 const needsReview =
-                  tx.status === "submitted" ||
+                  tx.status === "pending_approval" || tx.status === "submitted" ||
                   tx.status === "draft" ||
                   tx.status === "pending";
 
